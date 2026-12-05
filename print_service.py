@@ -291,14 +291,8 @@ def _send_bytes_chunked_raw(ser, data: bytes, baud: int, chunk_size: int = 512) 
 
 
 def _send_thermal_logo(ser, baud: int) -> bool:
-    raster = get_thermal_logo_raster()
-    if not raster:
-        return False
-    _send_bytes_chunked_raw(ser, raster, baud, chunk_size=512 if baud <= 9600 else 1024)
-    ser.write(b"\n")
-    ser.flush()
-    time.sleep(0.05)
-    return True
+    """Disabled: thermal slips use text 'RAISE LAB EQUIPMENT' instead of logo raster."""
+    return False
 
 
 def _send_bytes_chunked(ser, data: bytes, baud: int, chunk_size: int = 64) -> None:
@@ -1147,9 +1141,7 @@ def _append_calibration_report_details(
             lines.extend(["", "REMARKS:", str(remarks), ""])
         else:
             lines.extend(["", "REMARKS", dash if dash else ""])
-            _append_two_column_pairs(
-                lines, [("Remarks", _truncate_with_ellipsis(remarks, max(16, width - 20)))], width
-            )
+            lines.append("Remarks: " + str(remarks))
             lines.append("")
 
 
@@ -1415,7 +1407,7 @@ def _append_validation_report_details(
             lines.extend(["", "REMARKS:", str(remarks), ""])
         else:
             lines.extend(["", "REMARKS", dash if dash else ""])
-            _append_two_column_pairs(lines, [("Remarks", _truncate_with_ellipsis(remarks, max(16, width - 20)))], width)
+            lines.append("Remarks: " + str(remarks))
             lines.append("")
 
 
@@ -1620,7 +1612,7 @@ def _append_test_report_details(lines: list, td: Dict[str, Any], report_data: Di
             lines.extend(["", "REMARKS:", str(remarks), ""])
         else:
             lines.extend(["", "REMARKS", dash if dash else ""])
-            _append_two_column_pairs(lines, [("Comments", _truncate_with_ellipsis(remarks, max(16, width - 20)))], width)
+            lines.append("Comments: " + str(remarks))
             lines.append("")
 
 
@@ -1672,8 +1664,8 @@ def _format_report_text(report_data: Dict[str, Any], width: int = A4_TEXT_WIDTH)
         title = "DISINTEGRATION TEST REPORT"
     lines: list = []
     if thermal:
-        # Logo raster already includes RAISE LAB EQUIPMENT — do not repeat the brand line.
-        lines.extend([sep, "Tablet Disintegration Tester", ""])
+        # Text brand line (no raster logo) — same approach as friability/dissolution/tapdensity.
+        lines.extend([sep, "RAISE LAB EQUIPMENT", "Tablet Disintegration Tester", ""])
     else:
         lines.extend([sep, "RAISE LAB EQUIPMENT".center(width), "Tablet Disintegration Tester".center(width), ""])
     lines.append(title if thermal else title.center(width))
@@ -1764,6 +1756,14 @@ def _format_report_text(report_data: Dict[str, Any], width: int = A4_TEXT_WIDTH)
             b2 = (td.get("batchNumber2") if isinstance(td, dict) else None) or recipe.get("batchNumber2")
             if b1 or b2:
                 batch_no = f"D1: {b1 or '--'}" + (f" | D2: {b2}" if b2 else "")
+        ar_no = (
+            derived.get("arNumber")
+            or report_data.get("arNumber")
+            or recipe.get("arNumber")
+            or (td.get("arNumber") if isinstance(td, dict) else None)
+        )
+        if ar_no in (None, ""):
+            ar_no = "N/A"
         product_name = (
             derived.get("productName")
             or report_data.get("productName")
@@ -1800,6 +1800,7 @@ def _format_report_text(report_data: Dict[str, Any], width: int = A4_TEXT_WIDTH)
                 "TEST INFORMATION",
                 f"Product: {product_name}",
                 f"Batch No: {batch_no}",
+                f"AR No: {ar_no}",
                 f"Media: {media_val}",
                 f"Mesh: {mesh_val}",
                 f"Basket: {info_basket}",
@@ -1821,6 +1822,7 @@ def _format_report_text(report_data: Dict[str, Any], width: int = A4_TEXT_WIDTH)
                 [
                     ("Product", product_name),
                     ("Batch No", batch_no),
+                    ("AR No", ar_no),
                     ("Media", media_val),
                     ("Mesh", mesh_val),
                     ("Basket", info_basket),
