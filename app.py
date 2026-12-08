@@ -3335,6 +3335,12 @@ def create_member():
         if gate:
             return gate
         member_data = request.get_json(force=True, silent=True) or {}
+        # TTA51_CREATE_MEMBER_PASSWORD_CHECK
+        _pwd_new = member_data.get("password")
+        if _pwd_new is not None and str(_pwd_new) != "":
+            _pwd_err = _password_strength_error(str(_pwd_new))
+            if _pwd_err:
+                return jsonify({"error": _pwd_err}), 400
         if _payload_has_protected_feature_overrides(member_data):
             return jsonify({"error": "Protected features cannot be overridden."}), 400
         if data_service.has_non_empty_feature_overrides(member_data) and not _can_assign_feature_overrides():
@@ -7753,6 +7759,9 @@ def biometric_enroll_capture():
         if step not in (1, 2):
             return jsonify({"ok": False, "error": "step must be 1 or 2"}), 400
         member = data_service.get_member_by_username(username)
+        # New-member draft enroll must not attach a fingerprint to an existing username.
+        if bool(payload.get("draftEnroll")) and member:
+            return jsonify({"ok": False, "error": "Username already exists"}), 409
         draft_enroll = bool(payload.get("draftEnroll")) and not member
         if not member and not draft_enroll:
             return jsonify({"ok": False, "error": "Member not found for the provided username"}), 404
