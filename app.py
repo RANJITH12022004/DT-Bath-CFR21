@@ -1459,16 +1459,19 @@ def _approval_verifier_eligible_for_recipe(verifier: dict) -> bool:
 
 
 def _approval_verifier_eligible_for_recipe_disable(verifier: dict) -> bool:
-    """Recipe disable: verifier must have recipe management permission (Factory bypass)."""
+    """Recipe disable: recipe-approve OR recipe-manage (create-recipe) — Factory bypass."""
     vm = _approval_verifier_member(verifier)
     role = str(vm.get("role") or "").strip().lower()
     if role == "factory":
         return True
-    return rbac_service.member_has_internal(vm, "recipe-manage")
+    return (
+        rbac_service.member_has_internal(vm, "recipe-approve")
+        or rbac_service.member_has_internal(vm, "recipe-manage")
+    )
 
 
 def _approval_verifier_eligible_for_recipe_enable(verifier: dict) -> bool:
-    """Recipe enable: verifier must have recipe management permission (Factory bypass)."""
+    """Recipe enable: recipe-approve OR recipe-manage (create-recipe) — Factory bypass."""
     return _approval_verifier_eligible_for_recipe_disable(verifier)
 
 
@@ -2308,11 +2311,17 @@ def _consume_approval_verify_token(expected_purpose):
         if not _verifier_payload_has_internal(payload, "recipe-approve"):
             return None, "Verifier does not have recipe approval permission."
     elif exp == "recipe_disable":
-        if not _verifier_payload_has_internal(payload, "recipe-manage"):
-            return None, "Verifier does not have recipe management permission."
+        if not (
+            _verifier_payload_has_internal(payload, "recipe-manage")
+            or _verifier_payload_has_internal(payload, "recipe-approve")
+        ):
+            return None, "Verifier does not have recipe approval or recipe management permission."
     elif exp == "recipe_enable":
-        if not _verifier_payload_has_internal(payload, "recipe-manage"):
-            return None, "Verifier does not have recipe management permission."
+        if not (
+            _verifier_payload_has_internal(payload, "recipe-manage")
+            or _verifier_payload_has_internal(payload, "recipe-approve")
+        ):
+            return None, "Verifier does not have recipe approval or recipe management permission."
     elif exp == "user_admin":
         if not _verifier_payload_has_internal(payload, "user-manage"):
             return None, "Verifier does not have profile management permission."
@@ -2553,7 +2562,7 @@ def create_recipe():
 def get_disabled_recipes():
     try:
         gate = _require_any_session_internal(
-            ["disable-recipes", "recipe-manage", "recipe-enable", "recipe-delete"],
+            ["disable-recipes", "recipe-manage", "recipe-enable", "recipe-delete", "recipe-approve"],
             "Forbidden. You do not have permission to view disabled recipes.",
         )
         if gate:
@@ -2569,7 +2578,7 @@ def enable_recipe_route(recipe_id):
     """Restore a disabled recipe (requires recipe management permission + enable approval)."""
     try:
         gate = _require_any_session_internal(
-            ["recipe-manage", "recipe-enable", "disable-recipes"],
+            ["recipe-manage", "recipe-enable", "disable-recipes", "recipe-approve"],
             "Forbidden. You do not have permission to enable recipes.",
         )
         if gate:
@@ -2583,6 +2592,7 @@ def enable_recipe_route(recipe_id):
         enabled_by = (cur.get("name") or cur.get("username") or "—").strip()
         enabled_by_username = _norm_username(cur.get("username") or cur.get("name"))
         role = _effective_request_role()
+        verified_role = ""
         if role == "factory":
             display_name = (request.headers.get("X-User-Name") or "").strip() or enabled_by
             username_raw = (
@@ -2590,6 +2600,7 @@ def enable_recipe_route(recipe_id):
                 or (cur.get("username") or "").strip()
                 or display_name
             )
+            verified_role = "factory"
             approver_line = "{} ({})".format(display_name, _display_role_label("factory"))
             approver_username = _norm_username(username_raw)
         else:
@@ -2620,7 +2631,7 @@ def enable_recipe_route(recipe_id):
             details = "{} | remarks: {}".format(details, remarks)
         details = "{} | approved by {}".format(details, approver_line)
         _audit(None, None, "Recipe enabled", details)
-        _audit(approver_username or None, None, "Recipe enable approved", details)
+        _audit(approver_username or None, verified_role or "--", "Recipe enable approved", details)  # TTA_AUDIT_ROLE
         return jsonify({"success": True, "recipe": restored}), 200
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
@@ -2695,7 +2706,7 @@ def update_recipe(recipe_id):
 def delete_recipe(recipe_id):
     try:
         gate = _require_any_session_internal(
-            ["recipe-manage", "recipe-delete", "disable-recipes", "recipe-enable"],
+            ["recipe-manage", "recipe-delete", "disable-recipes", "recipe-enable", "recipe-approve"],
             "Forbidden. You do not have permission to disable recipes.",
         )
         if gate:
@@ -2709,6 +2720,7 @@ def delete_recipe(recipe_id):
         disabled_by = (cur.get("name") or cur.get("username") or "—").strip()
         disabled_by_username = _norm_username(cur.get("username") or cur.get("name"))
         role = _effective_request_role()
+        verified_role = ""
         if role == "factory":
             display_name = (request.headers.get("X-User-Name") or "").strip() or disabled_by
             username_raw = (
@@ -2716,6 +2728,7 @@ def delete_recipe(recipe_id):
                 or (cur.get("username") or "").strip()
                 or display_name
             )
+            verified_role = "factory"
             approver_line = "{} ({})".format(display_name, _display_role_label("factory"))
             approver_username = _norm_username(username_raw)
         else:
@@ -2745,7 +2758,7 @@ def delete_recipe(recipe_id):
                 details = "{} | remarks: {}".format(details, remarks)
             details = "{} | approved by {}".format(details, approver_line)
             _audit(None, None, "Recipe disabled", details)
-            _audit(approver_username or None, None, "Recipe disable approved", details)
+            _audit(approver_username or None, verified_role or "--", "Recipe disable approved", details)  # TTA_AUDIT_ROLE
             return jsonify({"success": True}), 200
         return jsonify({"error": "Recipe not found"}), 404
     except Exception as e:

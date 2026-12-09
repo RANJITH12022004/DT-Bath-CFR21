@@ -1725,19 +1725,19 @@ function _approvalVerifyModalOptionsForRecipeDisable() {
     return {
         purpose: 'recipe_disable',
         titleText: 'Recipe disable approval',
-        subtitleText: 'Enter credentials of a user with recipe management permission.',
+        subtitleText: 'Enter credentials of a user with recipe approval or recipe management permission.',
         usernameLabelText: 'Verifier username',
         usernamePlaceholder: 'Username',
         emptyCredentialsMessage: 'Enter verifier username and password.'
     };
 }
 
-/** Recipe enable: verifier needs recipe-manage (server purpose recipe_enable). */
+/** Recipe enable: verifier needs recipe-approve OR recipe-manage (create-recipe). */
 function _approvalVerifyModalOptionsForRecipeEnable() {
     return {
         purpose: 'recipe_enable',
         titleText: 'Recipe enable approval',
-        subtitleText: 'Enter credentials of a user with recipe management permission.',
+        subtitleText: 'Enter credentials of a user with recipe approval or create-recipe / management permission.',
         usernameLabelText: 'Verifier username',
         usernamePlaceholder: 'Username',
         emptyCredentialsMessage: 'Enter verifier username and password.'
@@ -2227,14 +2227,27 @@ function updateSettingsVisibility() {
     }
     showIf('.settings-user-groups', 'user-manage');
     showIf('.settings-datetime', 'edit-datetime');
-    showIf('.settings-recipes', 'recipe-list');
+    document.querySelectorAll('.settings-card.settings-recipes').forEach(function (recipesCard) {
+        if (recipesCard.id === 'export-audit-trails-card') return;
+        var showRecipes = u && typeof canAccess === 'function' && (
+            canAccess(u, 'recipe-list') ||
+            canAccess(u, 'recipe-manage') ||
+            canAccess(u, 'recipe-approve')
+        );
+        recipesCard.style.display = showRecipes ? '' : 'none';
+    });
     showIf('.settings-beakers', 'add-beakers');
     showIf('.settings-baskets', 'add-baskets');
     showIf('.settings-heater', 'heater-control');
     document.querySelectorAll('.settings-disable').forEach(function (disableCard) {
         var show =
-            (u && typeof canAccess === 'function' && canAccess(u, 'disable-recipes')) ||
-            rl === 'factory';
+            rl === 'factory' ||
+            (u && typeof canAccess === 'function' && (
+                canAccess(u, 'disable-recipes') ||
+                canAccess(u, 'recipe-manage') ||
+                canAccess(u, 'recipe-enable') ||
+                canAccess(u, 'recipe-approve')
+            ));
         disableCard.style.display = show ? '' : 'none';
     });
     showIf('.settings-validation', 'validation-test');
@@ -9504,7 +9517,8 @@ function loadDisableRecipes() {
             canEnable = !!(
                 userHasInternalKey(null, 'recipe-manage') ||
                 userHasInternalKey(null, 'recipe-enable') ||
-                userHasInternalKey(null, 'disable-recipes')
+                userHasInternalKey(null, 'disable-recipes') ||
+                userHasInternalKey(null, 'recipe-approve')
             );
         } else if (typeof canPerformAction === 'function') {
             canEnable = !!canPerformAction(null, 'recipe-manage', 'edit');
